@@ -36,18 +36,17 @@ import {FeeMath} from "../libraries/FeeMath.sol";
  *
  * They are indistinguishable at that moment. They are not indistinguishable later. This hook charges every swap for
  * the impact it causes, holds the charge, and then looks again after a settlement window: whatever share of the move
- * has survived is paid to the liquidity providers who wore it, and whatever share has decayed is returned to the
- * trader who was only ever renting liquidity. Nobody has to guess which kind of flow arrived. The price says so,
+ * has survived is donated to the liquidity providers in range when it settles, and whatever share has decayed is returned
+ * to the trader who was only ever renting liquidity. Nobody has to guess which kind of flow arrived. The price says so,
  * afterwards, for free.
  *
  * A trader who moves the price and is right pays. A trader who moves the price and is wrong is refunded and has paid
- * only the pool's ordinary fee. That is the correct answer in both cases, and it is not reachable by any rule that
- * has to decide at swap time.
+ * only the pool's ordinary fee. The aim is the right answer in both cases, which no rule that has to decide at swap time can give.
  *
  * @custom:slug impact-split
  * @custom:family Fees and MEV
- * @custom:prior-art Permanent and temporary impact are standard microstructure, from Kyle's lambda through Almgren-Chriss. On-chain, dynamic-fee hooks price volatility or realised spread at the moment of the swap, and markout-based fees (including this catalogue's own MarkoutFee) grade past flow to price the next trade. Deferring an individual swap's own charge, then splitting it between the providers and that same trader according to how much of its move survived a settlement window, is the contribution here.
- * @custom:limitation A single swap's persistence is measured against whatever the price does next, including other people's flow, so per-trade it is noisy and only correct in expectation; a pool with very few trades per window will hand out refunds and charges that individually look arbitrary. The charge is escrowed in the swap's unspecified currency, so a trader collects refunds in whichever side their trades happened to leave, and an unsettled escrow earns nothing while it waits. Settlement is permissionless but not automatic, so an escrow nobody settles sits until somebody does. And the window is fixed at configuration: too short and everything looks permanent, too long and everything looks temporary.
+ * @custom:prior-art Permanent and temporary price impact are standard market microstructure, from Kyle's lambda through Almgren-Chriss. Dynamic-fee hooks set a fee from conditions at the moment of the swap. Holding each swap's own charge, then splitting it between the pool and that same trader according to how much of its move survived a settlement window, is what this hook adds.
+ * @custom:limitation A single swap's persistence is measured against whatever the price does next, including other people's flow, so per-trade it is noisy and only correct in expectation; a pool with very few trades per window will hand out refunds and charges that individually look arbitrary. The verdict is read from the pool's tick at the moment settle is called, so anyone can try to move it with a swap just before, though a swap past the pool's noise floor pays an impact charge of its own. The providers' share is donated to whoever has liquidity in range at that moment, not to whoever held it when the swap happened, so liquidity added shortly before a settlement takes most of it, and a settlement that owes providers reverts while no liquidity is in range. The charge is escrowed in the swap's unspecified currency, so a trader collects refunds in whichever side their trades happened to leave, and an unsettled escrow earns nothing while it waits. A refund belongs to the address named in hookData, or to the router that sent the swap when none is. Settlement is permissionless but not automatic, so an escrow nobody settles sits until somebody does. And the window is fixed at configuration: too short and everything looks permanent, too long and everything looks temporary.
  * @custom:chains base,arbitrum,unichain,robinhood,ethereum,optimism,polygon,bnb
  */
 contract ImpactSplitHook is BaseHookFee, ForgeMetadata, PoolConfigurable, IUnlockCallback {
@@ -197,6 +196,10 @@ contract ImpactSplitHook is BaseHookFee, ForgeMetadata, PoolConfigurable, IUnloc
      * @notice Close an escrow, paying the surviving share to the providers and refunding the rest.
      * @dev Permissionless. Nobody is paid for calling it, because the money it moves is already owed to two parties
      * who both want it moved, and a bounty would only come out of theirs.
+     *
+     * The providers' share is a v4 donation, so it goes to whoever has liquidity in range at the moment this is
+     * called, not to whoever held it when the swap happened, and the call reverts while no liquidity is in range and
+     * a share is owed. The verdict is read from the tick now, so the caller picks the moment.
      */
     function settle(PoolKey calldata key, uint256 escrow) external {
         PoolId id = key.toId();

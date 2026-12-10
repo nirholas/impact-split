@@ -8,6 +8,9 @@ import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {ModifyLiquidityParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
+import {Pool} from "@uniswap/v4-core/src/libraries/Pool.sol";
+
+import {PoolConfigurable} from "src/base/PoolConfigurable.sol";
 
 import {ImpactSplitHook} from "src/hooks/ImpactSplitHook.sol";
 import {ForgeTest} from "./utils/ForgeTest.sol";
@@ -240,6 +243,98 @@ contract ImpactSplitHookTest is ForgeTest {
         vm.prank(alice);
         vm.expectRevert(ImpactSplitHook.NothingToWithdraw.selector);
         hook.withdraw(poolKey);
+    }
+
+    // --- who is paid, and when ----------------------------------------------
+
+    /// @dev `settle` donates the providers' share to the pool, and a donation goes to whoever has liquidity in range at
+    /// that moment. A provider who arrives after the swap, settles, and leaves takes most of it. The contract's own
+    /// description (paid to the providers who wore the move) is therefore not what happens, so this pins what does.
+    function test_aDonationGoesToWhoeverIsInRangeWhenSettleIsCalled() public {
+        _swapAs(alice, true, -20e18);
+        ImpactSplitHook.Escrow memory e = _escrow(0);
+        IERC20 charged = IERC20(Currency.unwrap(e.currency));
+        vm.warp(block.timestamp + WINDOW);
+        assertEq(hook.survivedBps(poolKey, 0), 10_000, "sanity: the whole charge belongs to the providers");
+
+        bytes32 lateSalt = bytes32(uint256(1));
+        uint256 before = charged.balanceOf(address(this));
+        modifyLiquidityRouter.modifyLiquidity(
+            poolKey, ModifyLiquidityParams(-24000, 24000, 5e20, lateSalt), ZERO_BYTES
+        );
+        hook.settle(poolKey, 0);
+        modifyLiquidityRouter.modifyLiquidity(
+            poolKey, ModifyLiquidityParams(-24000, 24000, -5e20, lateSalt), ZERO_BYTES
+        );
+        uint256 gained = charged.balanceOf(address(this)) - before;
+
+        // The late provider held ten of every eleven units of liquidity when the donation landed.
+        assertGt(gained, (uint256(e.amount) * 8) / 10, "the provider who arrived after the swap took most of the charge");
+    }
+
+    /// @dev A donation needs liquidity in range to receive it, so an escrow whose move held cannot settle while the
+    /// pool is empty. It settles as soon as anyone provides liquidity again. An escrow that is entirely refunded
+    /// donates nothing and is not affected.
+    function test_anEscrowWhoseMoveHeldCannotSettleWhileTheRangeIsEmpty() public {
+        _swapAs(alice, true, -20e18);
+        vm.warp(block.timestamp + WINDOW);
+        modifyLiquidityRouter.modifyLiquidity(
+            poolKey, ModifyLiquidityParams(-24000, 24000, -5e19, bytes32(0)), ZERO_BYTES
+        );
+
+        vm.expectRevert(Pool.NoLiquidityToReceiveFees.selector);
+        hook.settle(poolKey, 0);
+
+        modifyLiquidityRouter.modifyLiquidity(
+            poolKey, ModifyLiquidityParams(-24000, 24000, 5e19, bytes32(0)), ZERO_BYTES
+        );
+        hook.settle(poolKey, 0);
+        assertEq(_escrow(0).payer, address(0), "settled once liquidity returned");
+    }
+
+    function test_withoutHookDataTheEscrowBelongsToTheCaller() public {
+        swap(poolKey, true, -20e18, ZERO_BYTES);
+        assertEq(_escrow(0).payer, address(swapRouter), "the router is recorded, so it is the one refunded");
+    }
+
+    // --- configuration is open until the pool exists -------------------------
+
+    function test_aPoolTakesTheTermsOfWhoeverConfiguredItFirstAndNeverChangesThem() public {
+        PoolKey memory other = PoolKey(currency0, currency1, 3000, 10, IHooks(address(hook)));
+        ImpactSplitHook.Config memory theirs = ImpactSplitHook.Config({
+            maxImpactFee: 1000,
+            halfPointTicks: 10,
+            windowSeconds: 60,
+            minTicks: 1
+        });
+
+        vm.prank(address(0xBEEF));
+        hook.configure(other, theirs);
+        (uint24 maxFee,,,) = hook.configOf(other.toId());
+        assertEq(maxFee, 1000, "a stranger's terms are recorded");
+
+        manager.initialize(other, SQRT_PRICE_1_1);
+
+        theirs.maxImpactFee = 2000;
+        vm.expectRevert(PoolConfigurable.PoolAlreadyInitialized.selector);
+        hook.configure(other, theirs);
+    }
+
+    function test_theImpactChargeCannotBeConfiguredAboveTenPercent() public {
+        PoolKey memory other = PoolKey(currency0, currency1, 3000, 10, IHooks(address(hook)));
+        ImpactSplitHook.Config memory cfg = ImpactSplitHook.Config({
+            maxImpactFee: 100_001,
+            halfPointTicks: 10,
+            windowSeconds: 60,
+            minTicks: 0
+        });
+        vm.expectRevert(ImpactSplitHook.InvalidConfig.selector);
+        hook.configure(other, cfg);
+
+        cfg.maxImpactFee = 100_000;
+        hook.configure(other, cfg);
+        (uint24 maxFee,,,) = hook.configOf(other.toId());
+        assertEq(maxFee, 100_000, "ten percent is the ceiling and is allowed");
     }
 
     // --- invariants ---------------------------------------------------------
