@@ -14,11 +14,29 @@ PoolKey memory key = PoolKey({
     hooks: IHooks(address(hook))
 });
 
-hook.configure(key, ImpactSplitHook.Config({ /* see the README */ }));
+// The constructor takes only the PoolManager. Deploy with script/Deploy.s.sol, which mines the CREATE2 salt for
+// the 0x10c4 bits.
+//
+// Terms are per pool and fixed before the pool exists. Configure and initialize in the same transaction.
+hook.configure(key, ImpactSplitHook.Config({
+    maxImpactFee: 3000,     // hundredths of a bip, at most 100000: the charge approaches 0.30%
+    halfPointTicks: 100,    // a swap moving the price 100 ticks pays half of that
+    windowSeconds: 1 hours, // how long a charge is held before its move is judged
+    minTicks: 10            // smaller moves pay only the pool's fee
+}));
 poolManager.initialize(key, startingSqrtPriceX96);
+
+// Swap through a router that forwards hookData. Pass abi.encode(trader) so the refund belongs to the trader
+// and not the router. Exactly 32 bytes is read as an address; any other length means the router.
+
+// After windowSeconds anyone settles an escrow (its index is in the Escrowed event). The trader withdraws.
+hook.settle(key, escrowIndex);
+hook.withdraw(key);
 ```
 
 ## From TypeScript
+
+`@hookforge/sdk` is not published to npm. Build it from a clone of [HookForge](https://github.com/nirholas/hookforge) (`npm run build -w @hookforge/registry -w @hookforge/sdk`).
 
 ```ts
 import {getHook, hookAddress, poolKeyFor, poolId} from "@hookforge/sdk";
@@ -52,9 +70,12 @@ permissionsOf(address);
 
 ## Things that will bite you
 
+- **The pool's share goes to whoever is in range when `settle` runs.** Not to the providers present at the swap. If nobody is in range and a share is owed, `settle` reverts with the pool's `NoLiquidityToReceiveFees` until someone is.
+- **Nobody settles for you.** An escrow nobody settles earns the pool nothing and refunds the trader nothing.
+- **A router that cannot call `withdraw` strands refunds** unless the swap names the trader in `hookData`.
 - **Configure before you initialize.** The parameters are fixed for the pool's lifetime, and a pool the hook was never configured for cannot be created at all.
 - **Anyone can configure a key that has no pool yet.** If someone front-runs your configuration with terms you did not want, pick a different `tickSpacing` and configure that instead. It is a different pool id and it costs them their gas.
-- **This hook reads `hookData`.** A router or aggregator that strips it cannot trade the pool.
+- **This hook reads `hookData`.** A router or aggregator that strips it can still trade the pool, but the refund then belongs to the router.
 - **Deterministic addresses are not deployments.** An address published before a deploy is where the hook *will* be. There is no code at it until the deploy runs.
 
 More at https://impact-split.pages.dev.

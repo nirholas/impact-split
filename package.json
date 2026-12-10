@@ -2,7 +2,7 @@
   "name": "impact-split",
   "version": "1.0.0",
   "private": true,
-  "description": "Charges a swap for the price impact that lasts, and gives back the impact that does not.",
+  "description": "A Uniswap v4 hook that charges each swap for the price impact it causes, holds the charge for a settlement window, then pays the share of the move that stuck to the pool and refunds the rest to the trader. Unaudited.",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
@@ -12,15 +12,16 @@
   "keywords": [
     "uniswap",
     "uniswap-v4",
+    "uniswap-v4-hooks",
     "uniswap-hooks",
-    "defi",
+    "hooks",
     "amm",
     "solidity",
+    "defi",
     "fees",
     "price-impact",
-    "microstructure",
-    "rebate",
-    "no-admin"
+    "market-microstructure",
+    "foundry"
   ],
   "scripts": {
     "build": "node web/build.mjs",
