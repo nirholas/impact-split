@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ImpactSplit: Charges a swap for the price impact that lasts, and gives back the impact that does not</title>
-<meta name="description" content="Charges a swap for the price impact that lasts, and gives back the impact that does not.">
+<title>ImpactSplit: a Uniswap v4 hook that refunds temporary price impact</title>
+<meta name="description" content="A Uniswap v4 hook that charges each swap for the price impact it causes, holds the charge, then donates the share of the move that stuck to the pool and refunds the rest. Unaudited.">
 <link rel="canonical" href="https://impact-split.pages.dev/">
 <meta name="robots" content="index, follow, max-image-preview:large">
 <meta name="theme-color" content="#07080b">
@@ -12,20 +12,20 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="ImpactSplit">
 <meta property="og:title" content="ImpactSplit">
-<meta property="og:description" content="Charges a swap for the price impact that lasts, and gives back the impact that does not.">
+<meta property="og:description" content="A Uniswap v4 hook that charges each swap for the price impact it causes, holds the charge, then donates the share of the move that stuck to the pool and refunds the rest. Unaudited.">
 <meta property="og:url" content="https://impact-split.pages.dev/">
 <meta property="og:image" content="https://impact-split.pages.dev/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="ImpactSplit">
-<meta name="twitter:description" content="Charges a swap for the price impact that lasts, and gives back the impact that does not.">
+<meta name="twitter:description" content="A Uniswap v4 hook that charges each swap for the price impact it causes, holds the charge, then donates the share of the move that stuck to the pool and refunds the rest. Unaudited.">
 <meta name="twitter:image" content="https://impact-split.pages.dev/og.png">
 
 <link rel="stylesheet" href="/assets/site.css">
 <link rel="alternate" type="text/plain" title="For language models" href="/llms.txt">
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"}}</script>
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareSourceCode","name":"ImpactSplit","description":"Charges a swap for the price impact that lasts, and gives back the impact that does not.","url":"https://impact-split.pages.dev","codeRepository":"https://github.com/nirholas/impact-split","programmingLanguage":"Solidity","runtimePlatform":"Ethereum Virtual Machine","license":"https://www.apache.org/licenses/LICENSE-2.0","keywords":"fees, price-impact, microstructure, rebate, no-admin","isPartOf":{"@type":"WebSite","name":"HookForge","url":"https://hookforge.pages.dev"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareSourceCode","name":"ImpactSplit","description":"A Uniswap v4 hook that charges each swap for the price impact it causes, holds the charge, then donates the share of the move that stuck to the pool and refunds the rest. Unaudited.","url":"https://impact-split.pages.dev","codeRepository":"https://github.com/nirholas/impact-split","programmingLanguage":"Solidity","runtimePlatform":"Ethereum Virtual Machine","license":"https://www.apache.org/licenses/LICENSE-2.0","keywords":"fees, price-impact, microstructure, rebate, no-admin","isPartOf":{"@type":"WebSite","name":"HookForge","url":"https://hookforge.pages.dev"}}</script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -75,44 +75,60 @@
       <p>Market microstructure has separated two things for forty years that every AMM still treats as one. When a trade moves a price, part of that move is information, and the price stays where the trade put it. The rest is the cost of demanding liquidity right now, and the price comes back.</p>
       <p>The first is called permanent impact and the second temporary, and the distinction is the whole reason a market maker can quote at all: they lose to the first and earn from the second. An AMM charges a fee on size and calls it done. Size is a bad proxy for either component.</p>
       <p>A large trade in a deep pool moves nothing and pays the same rate as a small one that moves the price a long way, and a pool that raises its fee with volatility charges the informed and the uninformed identically because at the moment of the swap they are indistinguishable. They are indistinguishable at that moment. They are not indistinguishable later.</p>
-      <p>This hook charges every swap for the impact it causes, holds the charge, and then looks again after a settlement window: whatever share of the move has survived is paid to the liquidity providers who wore it, and whatever share has decayed is returned to the trader who was only ever renting liquidity. Nobody has to guess which kind of flow arrived. The price says so, afterwards, for free.</p>
-      <p>A trader who moves the price and is right pays. A trader who moves the price and is wrong is refunded and has paid only the pool's ordinary fee. That is the correct answer in both cases, and it is not reachable by any rule that has to decide at swap time.</p>
+      <p>This hook charges every swap for the impact it causes, holds the charge, and then looks again after a settlement window: whatever share of the move has survived is donated to the liquidity providers in range when it settles, and whatever share has decayed is returned to the trader who was only ever renting liquidity. Nobody has to guess which kind of flow arrived. The price says so, afterwards, for free.</p>
+      <p>A trader who moves the price and is right pays. A trader who moves the price and is wrong is refunded and has paid only the pool's ordinary fee. The aim is the right answer in both cases, which no rule that has to decide at swap time can give.</p>
 
-    <div class="callout callout--prior"><h3>Prior art</h3><p>Permanent and temporary impact are standard microstructure, from Kyle's lambda through Almgren-Chriss. On-chain, dynamic-fee hooks price volatility or realised spread at the moment of the swap, and markout-based fees (including this catalogue's own MarkoutFee) grade past flow to price the next trade. Deferring an individual swap's own charge, then splitting it between the providers and that same trader according to how much of its move survived a settlement window, is the contribution here.</p></div>
-    <div class="callout callout--warn"><h3>Where it does not help</h3><p>A single swap's persistence is measured against whatever the price does next, including other people's flow, so per-trade it is noisy and only correct in expectation; a pool with very few trades per window will hand out refunds and charges that individually look arbitrary. The charge is escrowed in the swap's unspecified currency, so a trader collects refunds in whichever side their trades happened to leave, and an unsettled escrow earns nothing while it waits. Settlement is permissionless but not automatic, so an escrow nobody settles sits until somebody does.</p>
+    <div class="callout callout--prior"><h3>Prior art</h3><p>Permanent and temporary price impact are standard market microstructure, from Kyle's lambda through Almgren-Chriss. Dynamic-fee hooks set a fee from conditions at the moment of the swap. Holding each swap's own charge, then splitting it between the pool and that same trader according to how much of its move survived a settlement window, is what this hook adds.</p></div>
+    <div class="callout callout--warn"><h3>Where it does not help</h3><p>A single swap's persistence is measured against whatever the price does next, including other people's flow, so per-trade it is noisy and only correct in expectation; a pool with very few trades per window will hand out refunds and charges that individually look arbitrary. The verdict is read from the pool's tick at the moment settle is called, so anyone can try to move it with a swap just before, though a swap past the pool's noise floor pays an impact charge of its own. The providers' share is donated to whoever has liquidity in range at that moment, not to whoever held it when the swap happened, so liquidity added shortly before a settlement takes most of it, and a settlement that owes providers reverts while no liquidity is in range. The charge is escrowed in the swap's unspecified currency, so a trader collects refunds in whichever side their trades happened to leave, and an unsettled escrow earns nothing while it waits. A refund belongs to the address named in hookData, or to the router that sent the swap when none is. Settlement is permissionless but not automatic, so an escrow nobody settles sits until somebody does.</p>
       <p>And the window is fixed at configuration: too short and everything looks permanent, too long and everything looks temporary.</p></div>
 
     <h2 id="using">Using it</h2>
+<h2 id="using">Using it</h2>
     <p>
-      Uniswap v4 removed <code>hookData</code> from <code>initialize</code>, so per-pool parameters arrive out of band.
-      Fix them for a pool key whose pool does not exist yet, then initialize. Nobody can change them afterwards,
-      including you.
+      The constructor takes only the <code>PoolManager</code>. The terms are set per pool, with <code>configure</code>,
+      before the pool exists, because Uniswap v4 removed <code>hookData</code> from <code>initialize</code>. Anyone can
+      configure a pool key that has no pool yet and nobody can change it afterwards, so configure and initialize
+      together.
     </p>
-    <pre><code>hook.configure(
+    <pre><code>ImpactSplitHook hook = new ImpactSplitHook{salt: salt}(poolManager);
+
+hook.configure(
     key,
     ImpactSplitHook.Config({
-        maxImpactFee: /* uint24 */ 0,
-        halfPointTicks: /* uint32 */ 0,
-        windowSeconds: /* uint32 */ 0,
-        minTicks: /* uint32 */ 0
+        maxImpactFee: 3000,    // the charge never reaches 0.30%, in hundredths of a bip
+        halfPointTicks: 100,   // a swap that moves the price 100 ticks pays half of that cap
+        windowSeconds: 1 hours,// how long a charge is held before its move is judged
+        minTicks: 10           // moves under 10 ticks pay only the pool's fee
     })
 );
+poolManager.initialize(key, startingSqrtPriceX96);
 
-poolManager.initialize(key, startingSqrtPriceX96);</code></pre>
-    
+// Swap through a router that forwards hookData, passing abi.encode(traderAddress) so the refund is the
+// trader's and not the router's.
+
+hook.impactFeeFor(key, 100);        // the charge for a 100 tick move: 1500 (0.15%)
+hook.survivedBps(key, escrowIndex); // share of the move still standing right now, 0 to 10000
+hook.settle(key, escrowIndex);      // anyone, after windowSeconds
+hook.withdraw(key);                 // the trader collects the refund</code></pre>
+    <p>
+      With these terms a swap that moves the price 100 ticks pays an extra 0.15% of its output, since
+      <code>3000 * 100 / (100 + 100) = 1500</code>. If that charge is 1000 units and, when the window closes, the price
+      stands 40 ticks above where the swap started, 40% of the move survived: 400 units are donated to the pool and 600
+      are credited to the trader. If the price is back at its start, all 1000 are refunded.
+    </p>
 
     <h3>Parameters</h3>
     <table>
-        <thead><tr><th>Parameter</th><th>Type</th><th>Units</th></tr></thead>
-        <tbody><tr><td><code>maxImpactFee</code></td><td><code>uint24</code></td><td>hundredths of a bip (<code>3000</code> = 0.30%)</td></tr>
-          <tr><td><code>halfPointTicks</code></td><td><code>uint32</code></td><td>ticks</td></tr>
-          <tr><td><code>windowSeconds</code></td><td><code>uint32</code></td><td>seconds</td></tr>
-          <tr><td><code>minTicks</code></td><td><code>uint32</code></td><td>ticks</td></tr></tbody>
+        <thead><tr><th>Parameter</th><th>Type</th><th>Units and limits</th></tr></thead>
+        <tbody><tr><td><code>maxImpactFee</code></td><td><code>uint24</code></td><td>Hundredths of a bip (<code>3000</code> = 0.30%). Above 0 and at most <code>100000</code> (10%), otherwise <code>InvalidConfig()</code>.</td></tr>
+          <tr><td><code>halfPointTicks</code></td><td><code>uint32</code></td><td>Ticks. The move at which the charge is half of the cap. Above 0.</td></tr>
+          <tr><td><code>windowSeconds</code></td><td><code>uint32</code></td><td>Seconds a charge is held before it can be settled. Above 0.</td></tr>
+          <tr><td><code>minTicks</code></td><td><code>uint32</code></td><td>Ticks. Moves below this are not charged. Not validated.</td></tr>
+          <tr><td><code>hookData</code></td><td><code>bytes</code></td><td>Optional. Exactly 32 bytes, an ABI-encoded address, names who the refund belongs to. Otherwise the caller of the pool.</td></tr></tbody>
       </table>
 
     <h3>From TypeScript</h3>
-    <pre><code>npm i @hookforge/sdk
-
+    <pre><code>// @hookforge/sdk is not on npm yet: build it from a clone of the HookForge repository
 import {getHook, hookAddress, poolKeyFor} from "@hookforge/sdk";
 
 const hook = getHook("impact-split");
@@ -169,10 +185,8 @@ forge script script/Deploy.s.sol --rpc-url $RPC_URL --broadcast --verify</code><
     <div class="callout callout--warn">
       <h3>Status</h3>
       <p>
-        <strong>Unaudited.</strong> Built to an audited shape, on OpenZeppelin's audited hook bases, and tested against
-        a real <code>PoolManager</code>. No third party has reviewed it. Read "where it does not help" above before
-        putting money behind it. Not affiliated with Uniswap Labs.
-      </p>
+        <strong>Unaudited.</strong> Tested against a real <code>PoolManager</code>. No third party has reviewed it. Read
+        "where it does not help" above before putting money behind it. Not affiliated with Uniswap Labs.</p>
     </div>
   </section>
 
@@ -207,7 +221,7 @@ node web/build.mjs &amp;&amp; npx serve web/dist</code></pre>
       </p>
     </details>
   </section>
-  <script type="application/json" id="deployments">{"chains":{},"errors":[{"type":"error","name":"CallbackNotPoolManager","inputs":[]},{"type":"error","name":"HookFeeTooLarge","inputs":[]},{"type":"error","name":"HookNotImplemented","inputs":[]},{"type":"error","name":"InvalidConfig","inputs":[]},{"type":"error","name":"InvalidPool","inputs":[]},{"type":"error","name":"NoSuchEscrow","inputs":[]},{"type":"error","name":"NotPoolManager","inputs":[]},{"type":"error","name":"NothingToWithdraw","inputs":[]},{"type":"error","name":"PoolAlreadyInitialized","inputs":[]},{"type":"error","name":"PoolNotConfigured","inputs":[]},{"type":"error","name":"SafeCastOverflowedIntToUint","inputs":[{"name":"value","type":"int256","internalType":"int256"}]},{"type":"error","name":"SafeCastOverflowedUintDowncast","inputs":[{"name":"bits","type":"uint8","internalType":"uint8"},{"name":"value","type":"uint256","internalType":"uint256"}]},{"type":"error","name":"TooSoon","inputs":[{"name":"settleAt","type":"uint256","internalType":"uint256"}]}],"demo":{"panel":"guard","title":"Pay for the impact that lasts, get back the impact that does not","lede":"Every swap here is charged for how far it moved the price, and the charge is held rather than kept. After the settlement window the pool looks again: whatever share of the move survived goes to the providers who wore it, and whatever decayed comes back to you. Move the price, then move it back, and watch the surviving share fall.","calls":[{"name":"impactFeeFor","inputs":["poolKey","uint256"],"args":["poolKey",50],"outputs":["uint24"],"reads":[{"label":"Charge for a 50 tick move","format":"pips"}]},{"name":"impactFeeFor","inputs":["poolKey","uint256"],"args":["poolKey",200],"outputs":["uint24"],"reads":[{"label":"Charge for a 200 tick move","format":"pips"}]},{"name":"impactFeeFor","inputs":["poolKey","uint256"],"args":["poolKey",1000],"outputs":["uint24"],"reads":[{"label":"Charge for a 1000 tick move","format":"pips"}]},{"name":"escrowCount","outputs":["uint256"],"reads":[{"label":"Charges awaiting their verdict","format":"raw"}]},{"name":"survivedBps","inputs":["poolKey","uint256"],"args":["poolKey",0],"outputs":["uint256"],"reads":[{"label":"Share of the first move still standing","format":"bps"}]}],"tryLabel":"Move the price down","tryOtherLabel":"Move it back up","zeroForOneLabel":"moved the price down","oneForZeroLabel":"moved the price up","localDeploy":{"flags":"Hooks.AFTER_INITIALIZE_FLAG | Hooks.BEFORE_SWAP_FLAG | Hooks.AFTER_SWAP_FLAG | Hooks.AFTER_SWAP_RETURNS_DELTA_FLAG","config":"ImpactSplitHook.Config({maxImpactFee: 50_000, halfPointTicks: 200, windowSeconds: 1 hours, minTicks: 5})","dynamicFee":false}}}</script>
+  <script type="application/json" id="deployments">{"chains":{},"errors":[{"type":"error","name":"CallbackNotPoolManager","inputs":[]},{"type":"error","name":"HookFeeTooLarge","inputs":[]},{"type":"error","name":"HookNotImplemented","inputs":[]},{"type":"error","name":"InvalidConfig","inputs":[]},{"type":"error","name":"InvalidPool","inputs":[]},{"type":"error","name":"NoSuchEscrow","inputs":[]},{"type":"error","name":"NotPoolManager","inputs":[]},{"type":"error","name":"NothingToWithdraw","inputs":[]},{"type":"error","name":"PoolAlreadyInitialized","inputs":[]},{"type":"error","name":"PoolNotConfigured","inputs":[]},{"type":"error","name":"SafeCastOverflowedIntToUint","inputs":[{"name":"value","type":"int256","internalType":"int256"}]},{"type":"error","name":"SafeCastOverflowedUintDowncast","inputs":[{"name":"bits","type":"uint8","internalType":"uint8"},{"name":"value","type":"uint256","internalType":"uint256"}]},{"type":"error","name":"TooSoon","inputs":[{"name":"settleAt","type":"uint256","internalType":"uint256"}]}],"demo":{"panel":"guard","title":"Pay for the impact that lasts, get back the impact that does not","lede":"Every swap here is charged for how far it moved the price, and the charge is held rather than kept. After the settlement window the pool looks again: whatever share of the move survived is donated to the pool, to the providers in range when it settles, and whatever decayed comes back to you. Move the price, then move it back, and watch the surviving share fall.","calls":[{"name":"impactFeeFor","inputs":["poolKey","uint256"],"args":["poolKey",50],"outputs":["uint24"],"reads":[{"label":"Charge for a 50 tick move","format":"pips"}]},{"name":"impactFeeFor","inputs":["poolKey","uint256"],"args":["poolKey",200],"outputs":["uint24"],"reads":[{"label":"Charge for a 200 tick move","format":"pips"}]},{"name":"impactFeeFor","inputs":["poolKey","uint256"],"args":["poolKey",1000],"outputs":["uint24"],"reads":[{"label":"Charge for a 1000 tick move","format":"pips"}]},{"name":"escrowCount","outputs":["uint256"],"reads":[{"label":"Charges awaiting their verdict","format":"raw"}]},{"name":"survivedBps","inputs":["poolKey","uint256"],"args":["poolKey",0],"outputs":["uint256"],"reads":[{"label":"Share of the first move still standing","format":"bps"}]}],"tryLabel":"Move the price down","tryOtherLabel":"Move it back up","zeroForOneLabel":"moved the price down","oneForZeroLabel":"moved the price up","localDeploy":{"flags":"Hooks.AFTER_INITIALIZE_FLAG | Hooks.BEFORE_SWAP_FLAG | Hooks.AFTER_SWAP_FLAG | Hooks.AFTER_SWAP_RETURNS_DELTA_FLAG","config":"ImpactSplitHook.Config({maxImpactFee: 50_000, halfPointTicks: 200, windowSeconds: 1 hours, minTicks: 5})","dynamicFee":false}}}</script>
   <script type="module" src="/assets/demo.js"></script>
 </main>
 
