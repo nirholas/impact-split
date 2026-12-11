@@ -324,6 +324,17 @@ contract ImpactSplitHookTest is ForgeTest {
         assertEq(_escrow(0).payer, address(swapRouter), "the router is recorded, so it is the one refunded");
     }
 
+    /// @dev A zero payer is the mark of a closed escrow, so an escrow opened with one could never be settled and its
+    /// charge would sit in the hook for good. Naming nobody means the caller, the same as naming nothing.
+    function test_namingTheZeroAddressAsPayerStillOpensASettleableEscrow() public {
+        _swapAs(address(0), true, -20e18);
+        assertEq(_escrow(0).payer, address(swapRouter), "the caller is recorded, as if nobody were named");
+
+        vm.warp(block.timestamp + WINDOW);
+        hook.settle(poolKey, 0);
+        assertEq(manager.balanceOf(address(hook), currency1.toId()), 0, "and the charge leaves the hook");
+    }
+
     // --- configuration is open until the pool exists -------------------------
 
     function test_aPoolTakesTheTermsOfWhoeverConfiguredItFirstAndNeverChangesThem() public {

@@ -277,7 +277,8 @@ contract ImpactSplitHook is BaseHookFee, ForgeMetadata, PoolConfigurable, IUnloc
      *
      * A swap reaches the hook from a router, so the payer is named in `hookData` rather than read from the caller.
      * No signature is needed: naming somebody else gives away your own refund, which is the only thing a forged
-     * attribution can achieve.
+     * attribution can achieve. Naming the zero address counts as naming nobody, because a zero payer is how a closed
+     * escrow is marked, and an escrow opened with one could never be settled.
      */
     function _beforeSwap(address sender, PoolKey calldata key, SwapParams calldata, bytes calldata hookData)
         internal
@@ -288,7 +289,8 @@ contract ImpactSplitHook is BaseHookFee, ForgeMetadata, PoolConfigurable, IUnloc
         (, int24 tick,,) = poolManager.getSlot0(id);
         _swapPool = id;
         _tickBefore = tick;
-        _swapPayer = hookData.length == 32 ? abi.decode(hookData, (address)) : sender;
+        address named = hookData.length == 32 ? abi.decode(hookData, (address)) : address(0);
+        _swapPayer = named == address(0) ? sender : named;
         return (this.beforeSwap.selector, BeforeSwapDeltaLibrary.ZERO_DELTA, 0);
     }
 

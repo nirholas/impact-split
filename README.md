@@ -95,7 +95,7 @@ With the terms above, a swap that moves the price 100 ticks pays an extra 1500 h
 | `halfPointTicks` | `uint32` | Ticks. The move at which the charge is half of `maxImpactFee`. Above 0, otherwise `InvalidConfig()`. |
 | `windowSeconds` | `uint32` | Seconds a charge is held before it can be settled. Above 0, otherwise `InvalidConfig()`. |
 | `minTicks` | `uint32` | Ticks. Moves below this are not charged. Zero charges every move that is not zero. Not validated. |
-| `hookData` | `bytes` | Optional. Exactly 32 bytes, an ABI-encoded address, names who the refund belongs to. Any other length means the caller of the pool. A 32 byte value that is not a clean address reverts the swap. |
+| `hookData` | `bytes` | Optional. Exactly 32 bytes, an ABI-encoded address, names who the refund belongs to. Any other length, or the zero address, means the caller of the pool. A 32 byte value that is not a clean address reverts the swap. |
 
 ## What it reverts with
 

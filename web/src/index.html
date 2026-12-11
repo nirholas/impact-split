@@ -124,7 +124,7 @@ hook.withdraw(key);                 // the trader collects the refund</code></pr
           <tr><td><code>halfPointTicks</code></td><td><code>uint32</code></td><td>Ticks. The move at which the charge is half of the cap. Above 0.</td></tr>
           <tr><td><code>windowSeconds</code></td><td><code>uint32</code></td><td>Seconds a charge is held before it can be settled. Above 0.</td></tr>
           <tr><td><code>minTicks</code></td><td><code>uint32</code></td><td>Ticks. Moves below this are not charged. Not validated.</td></tr>
-          <tr><td><code>hookData</code></td><td><code>bytes</code></td><td>Optional. Exactly 32 bytes, an ABI-encoded address, names who the refund belongs to. Otherwise the caller of the pool.</td></tr></tbody>
+          <tr><td><code>hookData</code></td><td><code>bytes</code></td><td>Optional. Exactly 32 bytes, an ABI-encoded address, names who the refund belongs to. Otherwise, or if it names the zero address, the caller of the pool.</td></tr></tbody>
       </table>
 
     <h3>From TypeScript</h3>
