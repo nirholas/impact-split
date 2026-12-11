@@ -224,13 +224,14 @@ contract ImpactSplitHook is BaseHookFee, ForgeMetadata, PoolConfigurable, IUnloc
     }
 
     /// @notice Withdraw refunds from settled escrows, as real tokens rather than claims.
+    /// @dev Each side is cleared as it is read, so a key that names one currency twice pays that refund once.
     function withdraw(PoolKey calldata key) external {
         uint256 amount0 = refundOf[msg.sender][key.currency0];
+        refundOf[msg.sender][key.currency0] = 0;
         uint256 amount1 = refundOf[msg.sender][key.currency1];
+        refundOf[msg.sender][key.currency1] = 0;
         if (amount0 == 0 && amount1 == 0) revert NothingToWithdraw();
 
-        refundOf[msg.sender][key.currency0] = 0;
-        refundOf[msg.sender][key.currency1] = 0;
         poolManager.unlock(abi.encode(Op.Withdraw, key, Currency.wrap(address(0)), msg.sender, (amount1 << 128) | amount0));
     }
 

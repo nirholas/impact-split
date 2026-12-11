@@ -239,6 +239,33 @@ contract ImpactSplitHookTest is ForgeTest {
         assertEq(hook.refundOf(alice, currency0) + hook.refundOf(alice, currency1), 0, "ledger cleared");
     }
 
+    /// @dev A key naming the same currency twice must not pay the same refund twice out of everybody else's escrows.
+    function test_aKeyThatNamesOneCurrencyTwiceWithdrawsTheRefundOnce() public {
+        _swapAs(alice, true, -20e18);
+        swap(poolKey, false, -40e18, ZERO_BYTES);
+        vm.warp(block.timestamp + WINDOW);
+        hook.settle(poolKey, 0);
+        uint256 owed = hook.refundOf(alice, currency1);
+        assertGt(owed, 0, "sanity: alice is owed a refund in currency1");
+
+        // Somebody else's charge, still in escrow and held in the same currency.
+        _swapAs(address(0xB0B), true, -30e18);
+        ImpactSplitHook.Escrow memory held = _escrow(hook.escrowCount(poolId) - 1);
+        assertEq(Currency.unwrap(held.currency), Currency.unwrap(currency1), "sanity: held in currency1");
+        assertGe(held.amount, owed, "sanity: enough held to pay the refund twice");
+
+        IERC20 token1 = IERC20(Currency.unwrap(currency1));
+        uint256 before = token1.balanceOf(alice);
+        PoolKey memory doubled = PoolKey(currency1, currency1, poolKey.fee, poolKey.tickSpacing, poolKey.hooks);
+        vm.prank(alice);
+        hook.withdraw(doubled);
+
+        assertEq(token1.balanceOf(alice), before + owed, "alice is paid her refund once");
+        assertEq(
+            manager.balanceOf(address(hook), currency1.toId()), held.amount, "and the other escrow is still backed"
+        );
+    }
+
     function test_withdrawingNothingReverts() public {
         vm.prank(alice);
         vm.expectRevert(ImpactSplitHook.NothingToWithdraw.selector);
