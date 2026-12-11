@@ -163,7 +163,7 @@ Needs `PRIVATE_KEY` in the environment and a funded deployer on the target chain
 
 ## Status
 
-**Unaudited.** Tested against a real `PoolManager` (25 tests, including that the providers' share goes to whoever is in range at settlement, and that a settlement owed to providers reverts while the range is empty), but no third party has reviewed it. No deployment is recorded in this repository: `hook.json` lists none. Read "what it does not do" and "where it does not help" before putting money behind it.
+**Unaudited.** Tested against a real `PoolManager` (27 unit tests, including that the providers' share goes to whoever is in range at settlement, and that a settlement owed to providers reverts while the range is empty, plus an invariant suite in `test/ImpactSplitInvariant.t.sol` that drives swaps, settlements, withdrawals and liquidity changes across two pools and checks every claim, escrow and split against a model), but no third party has reviewed it. No deployment is recorded in this repository: `hook.json` lists none. Read "what it does not do" and "where it does not help" before putting money behind it.
 
 Not affiliated with Uniswap Labs.
 
